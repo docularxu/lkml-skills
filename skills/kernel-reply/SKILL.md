@@ -16,7 +16,7 @@ Maintained by Guodong Xu; git-managed in kernel-tools.git since 2026-09-15.
 ## Two delivery modes
 
 - DEFAULT: ready-to-send .eml files, one per mail, in the outbox dir on
-  the synced share. User flow is `less file.eml` then `msmtp -t < file`.
+  the synced share. User flow is `less file.eml` then `mail-send -t < file`.
   Minimal or zero edit expected; every detail below must already be
   right.
 - Interactive: per-finding CRIB files (verdicts keyed to mail-order
@@ -132,11 +132,11 @@ after removing one "> " level.
 - Canary = a DEDICATED self-addressed .eml (no Cc, no threading
   headers), never a modified real reply; best sent to a second own
   mailbox on another provider so SPF/DKIM/DMARC actually evaluate.
-- Claude NEVER sends mail (no msmtp / git send-email / b4 send).
+- Claude NEVER sends mail (no mail-send / msmtp / git send-email / b4 send).
 - Identity: the SMTP auth account must be the account that owns the
   From address, or the provider (Gmail does) rewrites From. With
   several addresses in play (personal, employer, linux.dev), pin the
-  sending identity per tree (worktree gitconfig, msmtp account) so
+  sending identity per tree (worktree gitconfig, mail-send route) so
   shared config cannot leak the wrong one. Check a received canary:
   From intact, DKIM pass, no stray patatt/GPG/X-Mailer headers.
 - Any doc that travels with the mail (outbox README, analysis notes,
@@ -144,8 +144,13 @@ after removing one "> " level.
   identity; sweep with grep before handover.
 - On-list text: plain ASCII, no em dashes, never cite private vendor
   trees; argue from public docs and own board results.
-- Send via `msmtp -a <account> -t < file`, not `neomutt -H` (draft
-  import can drop In-Reply-To and break threading).
+- Send via `~/bin/mail-send -t < file`, not `neomutt -H` (draft
+  import can drop In-Reply-To and break threading). mail-send picks
+  the msmtp account from the From header (gmail, oss, linuxdev; an
+  unknown From is refused) and, for gmail/oss, a Google SMTP address
+  that answers, because the home ISP drops some of them by the
+  minute. Never call `msmtp -a gmail|oss` directly: that gets no
+  address picking and no retry.
 - Editing a .eml in vim turns every line ending into CRLF: the stock
   mail ftplugin (/usr/share/vim/vim91/ftplugin/mail.vim) forces
   `fileformat=dos` for the .eml extension. Harmless, msmtp accepts it
