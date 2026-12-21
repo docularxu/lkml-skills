@@ -11,7 +11,7 @@ description: Prepare kernel mailing list replies for Guodong - ready-to-send
 Written with Claude during a real reply round,
 including one actually-sent exemplar and a docs check against
 Documentation/process/submitting-patches.rst and email-clients.rst.
-Maintained by Guodong Xu; git-managed in kernel-tools.git since 2026-09-15.
+Maintained by Guodong Xu; git-managed in lkml-skills.git since 2026-09-15.
 
 ## Two delivery modes
 

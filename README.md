@@ -1,8 +1,8 @@
-# kernel-tools
+# lkml-skills
 
-Personal Linux-kernel tooling for [Claude Code](https://claude.com/claude-code) —
-skills that drive external kernel review/debug tools from inside a Claude Code
-session, across Guodong's machine fleet.
+[Claude Code](https://claude.com/claude-code) skills for Linux kernel patch
+work on the mailing lists: commit messages, cover letters, replies to review
+comments, and AI patch review before a send.
 
 By **Guodong Xu** (`docularxu` · docular.xu@gmail.com).
 
@@ -37,12 +37,12 @@ idempotent installer (it symlinks every skill in):
 
 ```sh
 # with GitHub auth on the machine:
-git clone https://github.com/docularxu/kernel-tools.git ~/kernel-tools.git
-sh ~/kernel-tools.git/install.sh
+git clone https://github.com/docularxu/lkml-skills.git ~/lkml-skills.git
+sh ~/lkml-skills.git/install.sh
 
 # no GitHub auth? copy from a machine that already has it, then install:
-rsync -az <host-with-repo>:kernel-tools.git/ ~/kernel-tools.git/
-sh ~/kernel-tools.git/install.sh
+rsync -az <host-with-repo>:lkml-skills.git/ ~/lkml-skills.git/
+sh ~/lkml-skills.git/install.sh
 ```
 
 Re-run `install.sh` anytime (e.g. after `git pull`) — it just refreshes the

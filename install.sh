@@ -5,11 +5,11 @@
 # rsync, scp), run this from inside it to finish the install. Idempotent —
 # safe to re-run (refreshes the symlinks). POSIX sh; works on Linux + macOS.
 #
-#   git clone https://github.com/docularxu/kernel-tools.git ~/kernel-tools.git
-#   sh ~/kernel-tools.git/install.sh
+#   git clone https://github.com/docularxu/lkml-skills.git ~/lkml-skills.git
+#   sh ~/lkml-skills.git/install.sh
 #
 # (No GitHub auth? Copy the repo over instead, then run install.sh:
-#   rsync -az <host-that-has-it>:kernel-tools.git/ ~/kernel-tools.git/ )
+#   rsync -az <host-that-has-it>:lkml-skills.git/ ~/lkml-skills.git/ )
 set -eu
 
 REPO_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
