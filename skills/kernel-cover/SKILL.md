@@ -1,10 +1,10 @@
 ---
 name: kernel-cover
-description: Write or revise the cover letter and the per-version changelogs of a
-  kernel patch series - what belongs in a cover, what stays out, how long the
-  "Changes in vN" list may be, how tags and credits are handled when a patch
-  changed. Use when drafting, shortening or proofreading a cover letter, a vN
-  changelog, or the tags of a respin.
+description: Write or revise the cover letter of a kernel patch series and its
+  "Changes in vN" list - what belongs in a cover, what stays out, how long
+  the list may be, who is credited. Use when drafting, shortening or
+  proofreading a cover letter or its changelog. Per-patch changelogs and
+  tags are in kernel-commit.
 ---
 
 # Kernel cover letters and vN changelogs
@@ -92,27 +92,15 @@ Credits:
 - A change made by analogy to an older remark is self-review: no name.
 - Earlier changelog blocks stay as posted.
 
-## Per-patch changelog
+## Per-patch changelog and tags
 
-- Below the `---` line of the commit message, newest version first.
-- `- ` bullets, never `* `; continuation lines aligned under the text. A
-  single item with nothing to list: one line ("v3: no change").
-- It carries the detail the cover no longer has. When the cover changelog is
-  cut, nothing may be lost: move, do not delete.
-- A changelog line must not claim a tag or a change that is not in the patch.
+These are in the kernel-commit skill ("Below the `---` line", "Trailers"):
+the form of the per-patch changelog, what it may claim, and what happens
+to Reviewed-by and Tested-by on a patch that changed. Load it for those.
 
-## Tags when a patch changed
-
-- The author's Signed-off-by is the last trailer; review tags sit before it.
-- Reviewed-by on a patch that changed: either drop it, or keep it and say in
-  the cover exactly what changed (schema or only the example, how many lines)
-  and ask the reviewer to say if it should go. Be precise: "one binding
-  changed" is only true if one schema changed.
-- Tested-by given on v(N-1), patch changed substantially: do not carry it
-  over; say so in the cover and ask for a retest. Partial carrying (some
-  patches yes, some no) is hard to defend; all or none is simpler.
-- Acked-by, Reviewed-by: only if given on the list. An ack that is promised
-  goes on the vN thread afterwards, not into the patch.
+What stays here is the cover's side: when the cover changelog is cut, move
+the item into the patch's changelog, and name in the cover every kept or
+dropped tag that a reviewer has to know about (see "Order of a vN cover").
 
 ## Wording
 
