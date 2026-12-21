@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Write a cover letter from a text file into the current b4 prep branch.
+
+    b4-set-cover [-C REPO] --get > COVER.txt
+    b4-set-cover [-C REPO] [--check] [--tag NAME | --no-tag] COVER.txt
+
+--get prints the current cover; edit the file, then pass it back. COVER.txt holds the cover as "b4 prep --edit-cover" shows it: subject line,
+blank line, body, trailers. No tracking section.
+
+Why not call "b4 prep --edit-cover" directly from a script:
+  - b4 takes the editor from git's core.editor and only falls back to $EDITOR.
+    GIT_EDITOR and VISUAL are never read. With core.editor set to an
+    interactive editor and no terminal, b4 waits for ever.
+  - If the editor command fails (missing file, a path with a space that was
+    not quoted), b4 prints "Cover letter unchanged." and exits 0.
+  - With uncommitted changes to tracked files b4 refuses, but only after the
+    editor has run.
+  - A cover that contains the tracking marker line is accepted, and from then
+    on every b4 command on the branch fails.
+  - b4 finds the cover commit by committer email (git user.email) within the
+    last year. With another identity configured it does not find it.
+
+This script checks all of that first, runs b4 with core.editor overridden for
+that one process, and then reads the result back and compares it.
+Exit status: 0 done or nothing to do, 1 refused or failed (branch untouched
+unless stated otherwise), 2 usage.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+MARKER = '--- b4-submit-tracking ---'
+TIMEOUT = int(os.environ.get('B4_SET_COVER_TIMEOUT', '120'))
+
+
+def die(msg, code=1):
+    print('b4-set-cover: ' + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+def git(*args, check=True):
+    r = subprocess.run(('git',) + args, capture_output=True, text=True)
+    if check and r.returncode:
+        die('git %s failed: %s' % (' '.join(args), r.stderr.strip()))
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def find_cover(branch, email):
+    """Return (commit, why_b4_cannot_see_it or None)."""
+    base = ['log', '--grep', MARKER, '-F', '--format=%H', '--max-count=1', '--no-mailmap']
+    seen = git(*base, '--since=1.year', '--committer=' + email, branch)
+    if seen:
+        return seen, None
+    anyc = git(*base, branch)
+    if not anyc:
+        return None, None
+    who = git('show', '-s', '--format=%ce, %cd', '--date=short', anyc)
+    return anyc, ('b4 looks for a cover commit committed by user.email (%s) within '
+                  'the last year; the cover commit %s was committed by %s'
+                  % (email, anyc[:12], who))
+
+
+def split_cover(commit):
+    msg = git('show', '-s', '--format=%B', commit)
+    if msg.count(MARKER) != 1:
+        die('cover commit %s has %d tracking markers, expected 1'
+            % (commit[:12], msg.count(MARKER)))
+    text, rest = msg.split(MARKER)
+    return text.strip(), json.loads('{' + rest.split('{', 1)[1])
+
+
+def b4_in_repo(top):
+    """PIDs of b4 processes whose working directory is inside this repo."""
+    found = []
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        try:
+            argv = open('/proc/%s/cmdline' % pid, 'rb').read().split(b'\0')
+            cwd = os.readlink('/proc/%s/cwd' % pid)
+        except OSError:
+            continue
+        if int(pid) == os.getpid():
+            continue
+        names = [os.path.basename(a.decode(errors='replace')) for a in argv[:2]]
+        if 'b4' in names and (cwd == top or cwd.startswith(top + os.sep)):
+            found.append(pid)
+    return found
+
+
+def editor_dirs(top):
+    return {d for d in os.listdir(top) if d.startswith('.b4-editor')}
+
+
+def check_text(text):
+    problems, warnings = [], []
+    if not text:
+        problems.append('the cover file is empty')
+        return problems, warnings
+    if MARKER in text:
+        problems.append('the text contains the line "%s"; leave the tracking '
+                        'section out' % MARKER)
+    bad = [i for i, l in enumerate(text.split('\n'), 1) if not l.isascii()]
+    if bad:
+        problems.append('non-ASCII characters on line(s) %s'
+                        % ', '.join(map(str, bad[:8])))
+    lines = text.split('\n')
+    if lines[0].startswith('#') or (len(lines) > 1 and lines[1].strip()):
+        problems.append('the first line must be the subject, followed by a blank line')
+    if 'EDITME' in text:
+        warnings.append('the text contains EDITME; "b4 send" will list the cover '
+                        'as needing editing')
+    long_ = [i for i, l in enumerate(lines, 1)
+             if len(l) > 75 and not re.match(r'(Link|To|Cc|Closes):|\S+$|\[\d+\]', l)]
+    if long_:
+        warnings.append('line(s) longer than 75 columns: %s'
+                        % ', '.join(map(str, long_[:8])))
+    return problems, warnings
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('-C', dest='repo', help='repository or worktree (default: cwd)')
+    ap.add_argument('--check', action='store_true',
+                    help='run every check, change nothing')
+    ap.add_argument('--tag', help='name of the backup tag for the old tip')
+    ap.add_argument('--no-tag', action='store_true', help='do not create a backup tag')
+    ap.add_argument('--get', action='store_true',
+                    help='print the current cover text and exit')
+    ap.add_argument('cover', nargs='?', help='file with the new cover text')
+    a = ap.parse_args()
+
+    if a.get == bool(a.cover):
+        ap.error('give either --get or a cover file')
+    new = None
+    if a.cover:
+        try:
+            new = open(a.cover, encoding='utf-8').read().strip()
+        except (OSError, UnicodeDecodeError) as e:
+            die('cannot read %s: %s' % (a.cover, e))
+    if a.repo:
+        os.chdir(a.repo)
+
+    b4 = shutil.which('b4')
+    if not b4:
+        die('b4 is not in PATH')
+    top = git('rev-parse', '--show-toplevel')
+    gitdir = git('rev-parse', '--absolute-git-dir')
+    branch = git('symbolic-ref', '--short', '-q', 'HEAD', check=False)
+    if not branch:
+        die('HEAD is detached (a rebase in progress?); check out the b4 branch first')
+    email = git('config', 'user.email', check=False) or ''
+    commit, hidden = find_cover(branch, email)
+    if not commit:
+        die('branch %s has no b4 cover commit (not a b4 prep branch, or the '
+            'cover strategy is not "commit")' % branch)
+    if hidden:
+        die(hidden)
+    old, tracking = split_cover(commit)
+    if a.get:
+        print(old)
+        return
+
+    problems, warnings = check_text(new)
+    for d in ('rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD'):
+        if os.path.exists(os.path.join(gitdir, d)):
+            problems.append('a rebase, merge or cherry-pick is in progress')
+            break
+    dirty = git('status', '--porcelain', '--untracked-files=no')
+    if dirty:
+        problems.append('tracked files have uncommitted changes:\n  '
+                        + dirty.replace('\n', '\n  '))
+    stale = editor_dirs(top)
+    if stale:
+        problems.append('%s exists in %s: another cover edit is open, or one was '
+                        'interrupted. Do not delete it unless it is yours.'
+                        % (', '.join(sorted(stale)), top))
+    live = b4_in_repo(top)
+    if live:
+        problems.append('b4 is already running in this repository (pid %s)'
+                        % ', '.join(live))
+    for w in warnings:
+        print('warning: ' + w)
+    if problems:
+        die('refusing, nothing was changed:\n- ' + '\n- '.join(problems))
+
+    tip = git('rev-parse', 'HEAD')
+    if new == old:
+        print('cover of %s already has this text (tip %s), nothing to do'
+              % (branch, tip[:12]))
+        return
+    if a.check:
+        print('checks passed; would replace the cover of %s (cover commit %s, tip %s)'
+              % (branch, commit[:12], tip[:12]))
+        return
+
+    tree = git('rev-parse', 'HEAD^{tree}')
+    subjects = git('log', '--format=%s', '%s..HEAD' % commit)
+    tag = None
+    if not a.no_tag:
+        tag = a.tag or 'pre-cover-%s-%s' % (
+            re.sub(r'[^A-Za-z0-9._-]+', '-', branch).strip('-'),
+            datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
+        git('tag', tag, tip)
+
+    env = dict(os.environ)
+    n = int(env.get('GIT_CONFIG_COUNT', '0') or 0)
+    with tempfile.TemporaryDirectory(prefix='b4-set-cover-') as tmp:
+        src = os.path.join(tmp, 'cover.txt')
+        with open(src, 'w', encoding='utf-8') as f:
+            f.write(new + '\n')
+        env['GIT_CONFIG_COUNT'] = str(n + 1)
+        env['GIT_CONFIG_KEY_%d' % n] = 'core.editor'
+        env['GIT_CONFIG_VALUE_%d' % n] = 'cp ' + shlex.quote(src)
+        p = subprocess.Popen([b4, 'prep', '--edit-cover'], env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True,
+                             start_new_session=True)
+        try:
+            out, _ = p.communicate(timeout=TIMEOUT)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            out, _ = p.communicate()
+            out += '\n(b4 did not finish within %d s and was killed)' % TIMEOUT
+    for d in editor_dirs(top) - stale:      # left behind only if b4 was killed
+        shutil.rmtree(os.path.join(top, d), ignore_errors=True)
+
+    def fail(msg):
+        print(out.strip())
+        back = ('restore with: git reset --hard %s' % tag) if tag else \
+               ('the old tip was %s' % tip)
+        die('%s\nbranch %s is now at %s; %s'
+            % (msg, branch, (git('rev-parse', 'HEAD', check=False) or '?')[:12], back))
+
+    if git('symbolic-ref', '--short', '-q', 'HEAD', check=False) != branch:
+        fail('the branch changed while b4 was running')
+    ncommit, _ = find_cover(branch, email)
+    if not ncommit:
+        fail('the cover commit is gone')
+    got, ntracking = split_cover(ncommit)
+    if got != new:
+        fail('b4 exit %s, but the stored cover is not the requested text'
+             % p.returncode)
+    if ntracking != tracking:
+        fail('the b4 tracking data changed')
+    if git('rev-parse', 'HEAD^{tree}') != tree:
+        fail('the tree at the tip changed')
+    if git('log', '--format=%s', '%s..HEAD' % ncommit) != subjects:
+        fail('the patches after the cover changed')
+    if git('status', '--porcelain', '--untracked-files=no'):
+        fail('tracked files are modified after the edit')
+
+    ntip = git('rev-parse', 'HEAD')
+    print('cover of %s updated: tip %s -> %s (tree and patches unchanged)'
+          % (branch, tip[:12], ntip[:12]))
+    if tag:
+        print('old tip kept as tag %s' % tag)
+    stale_remotes = git('branch', '-r', '--contains', tip, check=False)
+    if stale_remotes:
+        print('every commit on the branch has a new hash; these remote branches '
+              'still hold the old ones and need a force push:\n  '
+              + '\n  '.join(l.strip() for l in stale_remotes.split('\n')))
+
+
+if __name__ == '__main__':
+    main()
