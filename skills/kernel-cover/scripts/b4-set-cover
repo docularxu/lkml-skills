@@ -106,7 +106,9 @@ def check_text(text):
     if MARKER in text:
         problems.append('the text contains the line "%s"; leave the tracking '
                         'section out' % MARKER)
-    bad = [i for i, l in enumerate(text.split('\n'), 1) if not l.isascii()]
+    # People's names in the recipient lines may be non-ASCII.
+    bad = [i for i, l in enumerate(text.split('\n'), 1)
+           if not l.isascii() and not re.match(r'(To|Cc): ', l)]
     if bad:
         problems.append('non-ASCII characters on line(s) %s'
                         % ', '.join(map(str, bad[:8])))
