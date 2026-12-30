@@ -4,7 +4,7 @@
 work on the mailing lists: commit messages, cover letters, replies to review
 comments, and AI patch review before a send.
 
-By **Guodong Xu** (`docularxu` · docular.xu@gmail.com).
+By **Guodong Xu** (`docularxu` · guodong.xu@linux.dev).
 
 ## Skills
 
